@@ -1,6 +1,6 @@
 (() => {
   "use strict";
-  console.info("[DDB QoL] content v0.3.37 carregado em", location.href);
+  console.info("[DDB QoL] content v0.3.38 carregado em", location.href);
 
   const EXT = "ddb-qol";
   const SRC_ROOT = "https://raw.githubusercontent.com/5etools-mirror-3/5etools-src/main/";
@@ -353,13 +353,75 @@
     return selected;
   }
 
+  function monsterTypes(monster) {
+    const raw = monster.type?.type ?? monster.type;
+    const choices = raw?.choose ?? raw;
+    const values = Array.isArray(choices) ? choices : [choices];
+    return [...new Set(values.filter(v => typeof v === "string" && v.trim()).map(v => v.trim()))];
+  }
+
   function formatType(monster) {
-    const type = typeof monster.type === "string" ? monster.type : monster.type?.type;
+    const [type] = monsterTypes(monster);
     return type ? type.charAt(0).toUpperCase() + type.slice(1) : "";
   }
 
+  function configureMonsterType(monster) {
+    const types = monsterTypes(monster);
+    if (types.length < 2) return monster;
+    const steed = monster.source === "XPHB" && monster.name === "Otherworldly Steed";
+    const dialog = document.createElement("dialog");
+    dialog.style.cssText = "margin:auto;padding:24px;border:0;border-radius:10px;background:white;color:#222";
+    dialog.innerHTML = `<form method="dialog" style="display:grid;gap:16px">
+      <strong></strong>
+      <label>Tipo da criatura <select name="creature" required></select></label>
+      <div><button type="button">Cancelar</button> <button value="ok">Importar</button></div>
+    </form>`;
+    const form = dialog.querySelector("form");
+    form.querySelector("strong").textContent = monster.name;
+    const select = form.elements.creature;
+    select.add(new Option("Escolha o tipo", ""));
+    for (const type of types) select.add(new Option(formatType({ type }), type));
+    if (steed) {
+      const label = document.createElement("label");
+      label.textContent = "Nível da magia ";
+      const level = document.createElement("select");
+      level.name = "level";
+      for (let i = 2; i <= 9; i++) level.add(new Option(String(i), String(i)));
+      label.append(level);
+      select.parentElement.after(label);
+    }
+    form.querySelector("button").onclick = () => dialog.close();
+    document.body.append(dialog);
+    return new Promise(resolve => {
+      dialog.onclose = () => {
+        dialog.remove();
+        resolve(dialog.returnValue === "ok" ? select.value : null);
+      };
+      dialog.showModal();
+    }).then(type => {
+      if (!type) return null;
+      const result = deepCopy(monster);
+      result.type = { ...monster.type, type };
+      if (steed) applySteedLevel(result, type, Number(form.elements.level.value));
+      return result;
+    });
+  }
+
+  function applySteedLevel(monster, type, level) {
+    const variant = monster._versions?.find(v => v.type === type);
+    const scale = text => text.replace(/\bsummonSpellLevel\b/g, String(level));
+    monster.action = walkStrings(variant?.action ?? monster.action, scale);
+    monster.bonus = walkStrings((monster.bonus || []).filter(entry =>
+      !entry.name?.includes(" Only;") || entry.name.toLowerCase().includes("(" + type + " only;")
+    ), scale);
+    monster.ac = [10 + level];
+    monster.hp = { average: 5 + 10 * level, formula: `${level}d10` };
+    if (level < 4) delete monster.speed.fly;
+    else monster.speed.fly = 60;
+  }
+
   function formatSubtypes(monster) {
-    if (typeof monster.type !== "object" || !Array.isArray(monster.type.tags)) return [];
+    if (!Array.isArray(monster.type?.tags)) return [];
     return monster.type.tags.map(tag => typeof tag === "string" ? tag : tag?.tag).filter(Boolean);
   }
 
@@ -2128,7 +2190,13 @@
             const renderedMatches = renderedMonster
               && normalize(renderedMonster.name) === normalize(hit.name)
               && normalize(renderedMonster.source || hit.source) === normalize(hit.source);
-            const resolved = renderedMatches ? deepCopy(renderedMonster) : resolvedResult.monster;
+            const resolved = await configureMonsterType(renderedMatches ? deepCopy(renderedMonster) : resolvedResult.monster);
+            if (!resolved) {
+              statusEl.textContent = "Importação cancelada.";
+              btn.disabled = false;
+              btn.textContent = "Importar";
+              return;
+            }
             const edition = editionTouched ? editionEl.value : inferEdition(resolved, hit);
             editionEl.value = edition;
             statusEl.textContent = `Buscando lore e Lair Actions de ${resolved.name}...`;
