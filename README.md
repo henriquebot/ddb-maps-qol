@@ -1,4 +1,9 @@
-# DDB Maps QoL — v0.3.37
+# DDB Maps QoL — v0.3.38
+
+## v0.3.38 — importação de criaturas com vários tipos
+
+- O importador pede o tipo da criatura quando o 5etools oferece alternativas.
+- Para Otherworldly Steed (XPHB), escolha o tipo e o nível da magia (2 a 9). A extensão ajusta CA, PV, dados de vida, voo, dano e ação bônus.
 
 ## v0.3.37 — correção do preenchimento automático de HP
 
